@@ -44,18 +44,23 @@ The optional `--seed` flag registers three fictional accounts through the normal
 
 The [seed script](scripts/seed.js) looks for photos in `../client/assets/photos` in the full project and `../Momenta/assets/photos` in sibling checkouts. With the server alone it generates color placeholders. To start with the app's photos, check out the client before the first seed. Existing emails and usernames are skipped on subsequent runs.
 
-### Connect Android
+### Connect the mobile app
 
-Start one emulator or USB debugging device with the [client prerequisites](https://github.com/shmuellk/Momenta#readme) installed. In a second terminal open `client/` in the full project or `Momenta/` in a separate checkout. Run these commands on macOS or Linux.
+Follow the [client prerequisites](https://github.com/shmuellk/Momenta#readme). In a second terminal open `client/` in the full project or `Momenta/` in a separate checkout. Install dependencies and choose one platform.
 
 ```sh
 npm ci
+
+# Android emulator or USB debugging device
 npm run android:local
+
+# Or use iPhone Simulator on macOS
+npm run ios:local
 ```
 
-The client sets `EXPO_PUBLIC_API_URL=http://127.0.0.1:5001` and forwards the API and Metro ports with ADB. To reuse an installed debug build, stop any previous Metro instance and run `npm run start:local`. A prefilled login form indicates the offline demo. Check `adb reverse --list` for ports 5001 and 8090 if the connected build cannot reach the server.
+The client sets `EXPO_PUBLIC_API_URL=http://127.0.0.1:5001`. iPhone Simulator reaches the Mac directly. Android forwards the API and Metro ports with ADB. To reuse an installed Android debug build, stop the previous Metro instance and run `npm run start:local`. A prefilled login form indicates the offline demo. Check `adb reverse --list` for ports 5001 and 8090 if the Android client cannot reach the server.
 
-Sign in as Dana, like a post, leave a comment and reload the feed. Search for `noa` in **שיחות**, send a message and reopen the room to see its history. For a mutual reveal, start an anonymous conversation and sign in as the matched account on another client. You can also exercise both sides with [the social integration test](test/social-flow.test.js).
+Sign in as Dana, like a post, leave a comment and reload the feed. Search for `noa` in **Chats**, send a message and reopen the room to see its history. For a mutual reveal, start an anonymous conversation and sign in as the matched account on another client. You can also exercise both sides with [the social integration test](test/social-flow.test.js).
 
 ## How the server works
 
@@ -71,9 +76,9 @@ Sign in as Dana, like a post, leave a comment and reload the feed. Search for `n
 
 For a new account, use a unique username, a fictional email address, a ten-digit phone number, a photo and a password of at least ten characters and at most 72 UTF-8 bytes. The registration code expires after five minutes, allows five attempts and has a 60-second resend delay. A used code may remain visible in the local inbox. The API rejects reuse.
 
-To try two-factor authentication, create a separate test account. In **פרופיל**, tap the gear and choose **אימות דו־שלבי**. Confirm your password, scan the QR code or enter the key into an authenticator and submit its six digits. Save the eight backup codes when shown. They are displayed once.
+To try two-factor authentication, create a separate test account. In **Profile**, tap the gear and choose **Two-step verification**. Confirm your password, scan the QR code or enter the key into an authenticator and submit its six digits. Save the eight backup codes when shown. They are displayed once.
 
-At the next login, enter a fresh 30-second authenticator code or choose **שימוש בקוד גיבוי**. Each backup code works once. Disabling two-factor authentication requires the password and a fresh code. Changing a password or enabling or disabling the second factor revokes other sessions.
+At the next login, enter a fresh 30-second authenticator code or choose **Use a backup code**. Each backup code works once. Disabling two-factor authentication requires the password and a fresh code. Changing a password or enabling or disabling the second factor revokes other sessions.
 
 [Account security](models/accountSecurity.js) uses bcrypt for passwords, keyed hashes for verification and recovery codes, and account-bound AES-256-GCM encryption for authenticator secrets. The server stores session token digests. Sessions expire after 24 hours. Request limits apply per server process.
 

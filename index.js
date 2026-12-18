@@ -15,7 +15,7 @@ app.use(rateLimit({
   message: { code: 'RATE_LIMITED', error: 'Please retry later.' },
 }));
 app.use(express.json({ limit: '32kb' }));
-app.get('/', (_req, res) => res.send('ברוך הבא לשרת!'));
+app.get('/', (_req, res) => res.send('Welcome to the Momenta API.'));
 app.get('/health', (_req, res) => {
   const ready = mongoose.connection.readyState === 1;
   res.status(ready ? 200 : 503).json({ ready });
