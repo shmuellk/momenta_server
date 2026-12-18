@@ -1,154 +1,104 @@
-// controllers/authController.js
-const User = require("../models/userModel");
-const VerificationToken = require("../models/verificationToken");
-const bcrypt = require("bcrypt");
-const transporter = require("../configs/nodemailer");
-VerificationToken.syncIndexes();
-User.syncIndexes();
+const User = require('../models/userModel');
+const Pending = require('../models/verificationToken');
+const { imageUrl, removePhoto } = require('../middleware/upload');
+const { sendCode } = require('../configs/nodemailer');
+const {
+  COOLDOWN, emailChallenge, proofHash, hashPassword, validPassword, validName,
+  normalizeEmail, validUserName, validPhone,
+} = require('../models/accountSecurity');
 
-const sendVerificationCode = async (req, res) => {
+const duplicate = res => res.status(409).json({ code: 'DUPLICATE', error: 'Email or username unavailable.' });
+const cooldown = res => res.set('Retry-After', String(COOLDOWN / 1000)).status(429)
+  .json({ code: 'COOLDOWN', error: 'Please wait before requesting another code.' });
+const expired = res => res.status(410).json({ code: 'CHALLENGE_EXPIRED', error: 'Registration expired.' });
+const sent = res => res.json({ ok: true, resendAfter: COOLDOWN / 1000 });
+
+async function deliver(email, challenge, res, newUpload = false) {
   try {
-    const { name, email, password, userName, phone, gender } = req.body;
-
-    if (!req.file) {
-      return res.status(400).json({
-        message:
-          "imageProfile is required (field name must be 'imageProfile').",
-      });
-    }
-
-    // Build the public URL for the uploaded file
-    const host = req.get("host");
-    const protocol = req.protocol;
-    const imageUrl = `${protocol}://${host}/uploads/${req.file.filename}`;
-
-    // Check if a user with this email already exists
-    let user = await User.findOne({ email });
-
-    if (user && user.verified) {
-      return res.status(400).json({ message: "User already exists." });
-    }
-
-    // If user doesn't exist, create a new temp user
-    if (!user) {
-      const hashedPassword = await bcrypt.hash(password, 10);
-      user = new User({
-        name,
-        email,
-        userName,
-        phone,
-        password: hashedPassword,
-        gender,
-        profileImage: imageUrl,
-        verified: false,
-      });
-      await user.save();
-    }
-
-    // Remove old verification tokens (optional)
-    await VerificationToken.deleteMany({ userId: user._id });
-
-    // Generate a new 4-digit code
-    const code = Math.floor(1000 + Math.random() * 9000).toString();
-
-    // Save the code in the DB
-    await VerificationToken.create({
-      userId: user._id,
-      code,
-    });
-
-    // Send the email
-    await transporter.sendMail({
-      to: email,
-      subject: "קוד אימות לרישום באפליקציה",
-      text: `שלום ${name},\n\nהקוד שלך הוא: ${code}\n\nהקוד תקף לדקה.`,
-    });
-
-    res.status(200).json({ message: "Verification code sent to email." });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    await sendCode(email, challenge.code);
+  } catch {
+    const filter = { _id: email, codeHash: challenge.fields.codeHash };
+    // Upload middleware discards the photo on a failed registration. A failed
+    // resend has no new file, so keep the existing draft for another retry.
+    if (newUpload) await Pending.deleteOne(filter);
+    else await Pending.updateOne(filter, { $set: { remaining: 0, sentAt: new Date(0) } });
+    return res.status(503).json({ code: 'MAIL_UNAVAILABLE', error: 'Unable to send verification email.' });
   }
-};
+  return sent(res);
+}
 
-const resendPinCode = async (req, res) => {
-  const email = req.body.email ? req.body.email : "";
-  console.log("email: " + email);
+async function sendVerificationCode(req, res) {
+  const { name, userName, phone, password, gender } = req.body || {};
+  const email = normalizeEmail(req.body?.email);
+  if (!req.file || !email || !validName(name) || !validUserName(userName) || !validPhone(phone) ||
+      !validPassword(password) || !['זכר', 'נקבה'].includes(gender)) {
+    return res.status(400).json({ code: 'INVALID_DETAILS', error: 'Invalid registration details.' });
+  }
+  const existing = await User.exists({ $or: [{ email }, { userName }] }).collation({ locale: 'en', strength: 2 });
+  if (existing) return duplicate(res);
 
+  const challenge = emailChallenge(email);
+  const profileImage = imageUrl(req);
+  const draft = {
+    ...challenge.fields, profileImage, name: name.trim(), userName, phone,
+    gender, password: await hashPassword(password),
+  };
   try {
-    const user = await User.findOne({ email, verified: false });
-    console.log("user: " + user);
-
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    const code = Math.floor(1000 + Math.random() * 9000).toString();
-    await VerificationToken.create({
-      userId: user._id,
-      code,
-    });
-
-    await transporter.sendMail({
-      to: user.email,
-      subject: "קוד אימות לרישום באפליקציה",
-      text: `שלום ${user.name},\n\nהקוד שלך הוא: ${code}\n\nהקוד תקף לדקה.`,
-    });
-
-    res.status(200).json({ message: "Verification code sent to email." });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    // The unique email key and conditional upsert make a concurrent retry fail
+    // with a duplicate-key error, without overwriting a freshly issued code.
+    const old = await Pending.findOneAndUpdate({
+      _id: email, sentAt: { $lte: new Date(Date.now() - COOLDOWN) },
+    }, { $set: draft }, { upsert: true, returnDocument: 'before' });
+    if (old?.profileImage) await removePhoto(old.profileImage);
+  } catch (error) {
+    if (error.code === 11000) return cooldown(res);
+    throw error;
   }
-};
+  return deliver(email, challenge, res, true);
+}
 
-// controllers/authController.js
-const verifyUser = async (req, res) => {
-  console.log("email = " + req.body.email);
-  console.log("code = " + req.body.code);
+async function resendPinCode(req, res) {
+  const email = normalizeEmail(req.body?.email);
+  if (!email) return expired(res);
+  const challenge = emailChallenge(email);
+  const pending = await Pending.findOneAndUpdate({
+    _id: email, expiresAt: { $gt: new Date() }, sentAt: { $lte: new Date(Date.now() - COOLDOWN) },
+  }, { $set: challenge.fields });
+  if (!pending) {
+    const active = await Pending.exists({ _id: email, expiresAt: { $gt: new Date() } });
+    return active ? cooldown(res) : expired(res);
+  }
+  return deliver(email, challenge, res);
+}
+
+async function verifyUser(req, res) {
+  const email = normalizeEmail(req.body?.email);
+  const { code } = req.body || {};
+  if (!email || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ code: 'INVALID_CODE', error: 'Expected a six-digit code.' });
+  }
+  const challenge = { _id: email, expiresAt: { $gt: new Date() }, remaining: { $gt: 0 } };
+  const codeHash = proofHash('email', email, code);
+  // Atomic consumption prevents concurrent reuse even before Mongo's TTL sweep.
+  const draft = await Pending.findOneAndDelete({ ...challenge, codeHash }).select('+password');
+  if (!draft) {
+    const failed = await Pending.findOneAndUpdate({ ...challenge, codeHash: { $ne: codeHash } }, {
+      $inc: { remaining: -1 },
+    }, { returnDocument: 'after' });
+    if (!failed || !failed.remaining) return expired(res);
+    return res.status(400).json({ code: 'INVALID_CODE', error: 'Invalid verification code.' });
+  }
+  const { name, userName, password, gender, phone, profileImage } = draft;
   try {
-    const { email, code } = req.body;
-
-    // נמצא את המשתמש הזמני
-    const user = await User.findOne({ email });
-    console.log("user = " + user);
-
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
+    await User.create({ name, userName, password, email, phone, gender, profileImage, verified: true });
+  } catch (error) {
+    if (error.code === 11000) {
+      await removePhoto(profileImage);
+      return duplicate(res);
     }
-    if (user.verified) {
-      return res.status(400).json({ message: "User already verified" });
-    }
-
-    // נמצא את הטוקן
-    const tokenDoc = await VerificationToken.findOne({
-      userId: user._id,
-      code,
-    });
-
-    if (!tokenDoc) {
-      return res.status(400).json({ message: "Invalid or expired code" });
-    }
-    console.log("tokenDoc = " + tokenDoc);
-
-    // עדכנו את המשתמש להיות מאומת
-    user.verified = true;
-    await user.save();
-
-    // נזרוק את הטוקן כדי שלא ישתמשו בו שוב
-    await tokenDoc.deleteOne();
-
-    res.status(200).json({
-      verified: true,
-      message: "User verified and created successfully",
-      user,
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    throw error;
   }
-};
+  res.json({ verified: true });
+}
 
-module.exports = {
-  verifyUser,
-  sendVerificationCode,
-  resendPinCode,
-};
+module.exports = { sendVerificationCode, resendPinCode, verifyUser };

@@ -1,22 +1,19 @@
-// models/VerificationToken.js
-const mongoose = require("mongoose");
+const mongoose = require('mongoose');
 
+// One pending registration per normalized email. Pending users are never
+// visible to search, matching, or login before confirming their mailbox.
 const verificationTokenSchema = new mongoose.Schema({
-  userId: {
-    type: mongoose.Schema.Types.ObjectId,
-    required: true,
-    ref: "User",
-  },
-  code: {
-    type: String,
-    required: true,
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now,
-  },
+  _id: String,
+  name: { type: String, required: true },
+  userName: { type: String, required: true },
+  phone: { type: String, required: true },
+  gender: { type: String, required: true },
+  profileImage: { type: String, required: true },
+  password: { type: String, required: true, select: false },
+  codeHash: { type: String, required: true, select: false },
+  remaining: { type: Number, required: true },
+  sentAt: { type: Date, required: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
 });
 
-verificationTokenSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 });
-
-module.exports = mongoose.model("VerificationToken", verificationTokenSchema);
+module.exports = mongoose.model('VerificationToken', verificationTokenSchema);

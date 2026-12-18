@@ -1,32 +1,19 @@
-const express = require("express");
-const router = express.Router();
-const userController = require("../controllers/userController");
-const multer = require("multer");
-const path = require("path");
+const router = require('express').Router();
+const users = require('../controllers/userController');
+const { loginUser } = require('../controllers/factorController');
+const { requireAuth } = require('../middleware/auth');
+const { photoUpload } = require('../middleware/upload');
+const { limit, sensitive } = require('../middleware/accountLimits');
+const { normalizeEmail } = require('../models/accountSecurity');
 
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, path.join(__dirname, "..", "uploads"));
-  },
-  filename: function (req, file, cb) {
-    const ext = path.extname(file.originalname);
-    const filename = `profile-${Date.now()}${ext}`;
-    cb(null, filename);
-  },
-});
-
-const upload = multer({ storage });
-
-router.get("/", userController.getAllUsers);
-router.post("/getUser", userController.getUser);
-router.post("/login", userController.loginUser);
-router.post("/getUsersComplete", userController.getUsersComplete);
-router.put("/update", userController.updateUser);
-router.delete("/delete", userController.deleteUser);
-router.post(
-  "/updateProfileImage",
-  upload.single("profileImage"),
-  userController.updateProfileImage
-);
+const perAccount = limit(15, { keyGenerator: req => normalizeEmail(req.body?.email) || 'invalid' });
+router.post('/login', limit(20, { skipSuccessfulRequests: true }), perAccount, loginUser);
+router.use(requireAuth);
+router.get('/', users.getAllUsers);
+router.post('/getUser', users.getUser);
+router.post('/getUsersComplete', users.getUsersComplete);
+router.put('/update', sensitive, users.updateUser);
+router.delete('/delete', sensitive, users.deleteUser);
+router.post('/updateProfileImage', photoUpload('profileImage'), users.updateProfileImage);
 
 module.exports = router;

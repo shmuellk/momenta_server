@@ -1,63 +1,22 @@
-GET http://localhost:5000/
+@base = http://127.0.0.1:5001
 
+### Check database readiness
+GET {{base}}/health
 
-###
-
-DELETE  http://localhost:3000/users/delete
+### Login with the optional local test account
+# @name session
+POST {{base}}/users/login
 Content-Type: application/json
 
-{
-    "email":"shmuel13e@gmail.com"
-}
+{"email":"dana@example.test","password":"LocalMomenta77"}
 
-###
+### Read the feed
+GET {{base}}/post?page=1&limit=5
+Authorization: Bearer {{session.response.body.token}}
 
-POST http://localhost:5000/users/login
+### Revoke this session
+POST {{base}}/auth/logout
+Authorization: Bearer {{session.response.body.token}}
 Content-Type: application/json
 
-{
-    "email":"shmuel13e@gmail.com",
-    "password":"11"
-}
-
-
-###
-POST http://localhost:3000/auth/register
-Content-Type: application/json
-
-{
-    "name":"shmuel",
-    "email":"shmuellk@gmail.com",
-    "phone":"0534217016",
-    "password":"11",
-    "userName":"shmuell"
-}
-
-###
-
-POST http://localhost:3000/auth/resend
-Content-Type: application/json
-
-{
-    "email":"shmuellk32@gmail.com"
-}
-
-###
-
-POST http://localhost:5000/auth/verify
-Content-Type: application/json
-
-{
-    "email":"shmuellk32@gmail.com",
-    "code":"674769"
-}
-
-
-###
-
-GET http://localhost:5000/users/getUsersComplit
-Content-Type: application/json
-
-{
-    "data": "l1"
-}
+{}

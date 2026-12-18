@@ -1,12 +1,27 @@
-const nodemailer = require("nodemailer");
-require("dotenv").config();
+const nodemailer = require('nodemailer');
 
-const transporter = nodemailer.createTransport({
-  service: "gmail", // אפשר גם outlook, yahoo וכו'
-  auth: {
-    user: process.env.EMAIL_USER, // מייל למשל: yourapp@gmail.com
-    pass: process.env.EMAIL_PASSWORD, // הסיסמה או App Password
-  },
-});
+function createMailer() {
+  const host = process.env.SMTP_HOST || '127.0.0.1';
+  const port = Number(process.env.SMTP_PORT || 1025);
+  const local = ['127.0.0.1', 'localhost', '::1'].includes(host);
+  const auth = process.env.SMTP_USER
+    ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+    : undefined;
+  return nodemailer.createTransport({
+    host, port, auth, secure: port === 465, requireTLS: !local,
+    connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10000,
+    disableFileAccess: true, disableUrlAccess: true,
+  });
+}
 
-module.exports = transporter;
+const transport = createMailer();
+async function sendCode(email, code) {
+  await transport.sendMail({
+    from: process.env.MAIL_FROM || 'Momenta <no-reply@momenta.local>',
+    to: { address: email },
+    subject: 'קוד אימות לחשבון Momenta',
+    text: 'קוד האימות שלך הוא ' + code + '.\nהקוד תקף לחמש דקות. אין לשתף את הקוד עם אף אחד.',
+  });
+}
+
+module.exports = { sendCode };
