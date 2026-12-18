@@ -1,28 +1,36 @@
 {
   "name": "momenta_server",
   "version": "1.0.0",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "nodemon server.js"
+  "private": true,
+  "description": "Momenta HTTP and Socket.IO API",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20.19"
   },
-  "keywords": [],
-  "author": "",
+  "scripts": {
+    "start": "node server.js",
+    "local": "node scripts/local.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
   "license": "ISC",
-  "description": "",
   "dependencies": {
-    "bcrypt": "^5.1.1",
-    "body-parser": "^2.2.0",
+    "bcrypt": "^6.0.0",
     "cors": "^2.8.5",
-    "dotenv": "^16.5.0",
+    "dotenv": "^17.2.3",
     "express": "^5.1.0",
-    "http": "^0.0.1-security",
-    "mongodb": "^6.16.0",
-    "mongoose": "^8.15.1",
-    "multer": "^2.0.0",
-    "nodemailer": "^7.0.3",
-    "nodemon": "^3.1.10",
-    "socket.io": "^4.8.1",
-    "twilio": "^5.6.1"
+    "express-rate-limit": "^8.2.0",
+    "helmet": "^8.1.0",
+    "mongoose": "^9.13.6",
+    "multer": "^2.0.2",
+    "nodemailer": "^10.6.7",
+    "otpauth": "^9.4.1",
+    "sharp": "^0.35.6",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "mailparser": "^3.8.0",
+    "mongodb-memory-server-core": "^12.0.0",
+    "smtp-server": "^3.16.0",
+    "socket.io-client": "^4.8.1"
   }
 }

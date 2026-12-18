@@ -1,170 +1,94 @@
-// controllers/postController.js
-const path = require("path");
-const Post = require("../models/postModel");
+const Post = require('../models/postModel');
+const { imageUrl, removePhoto } = require('../middleware/upload');
+const { publicFields } = require('../services/social');
 
-// ----- יצירת פוסט חדש -----
-const createPost = async (req, res) => {
-  console.log("📥 req.file:", req.file);
-  console.log("📥 req.body:", req.body);
-  try {
-    // 1. ודא שהגיע קובץ
-    if (!req.file) {
-      return res
-        .status(400)
-        .json({ error: "No file uploaded. Field name must be 'photo'." });
-    }
+const order = { createdAt: -1, _id: -1 };
 
-    // 2. קבל את userId ו־text מתוך ה־body
-    const { userId, text } = req.body;
-    if (!userId) {
-      return res.status(400).json({ error: "userId is required in body." });
-    }
+function authors(query) {
+  return query.select('imageUrl text userId likes likedBy createdAt comments._id comments.userId comments.text comments.createdAt')
+    .populate('userId', publicFields)
+    .populate('comments.userId', publicFields)
+    .lean();
+}
 
-    // 3. בנה את imageUrl
-    const host = req.get("host");
-    const protocol = req.protocol;
-    const imageUrl = `${protocol}://${host}/uploads/${req.file.filename}`;
+// A reaction count is public to members. Other people's reaction histories are not.
+function reactions(post, viewer) {
+  const liked = post.likedBy?.some(id => String(id) === String(viewer)) ?? false;
+  return { likes: post.likes ?? 0, liked, likedBy: liked ? [viewer] : [] };
+}
+function present(post, viewer) {
+  const { _id, imageUrl, text, userId, comments, createdAt } = post;
+  return { _id, imageUrl, text, userId, comments, createdAt, ...reactions(post, viewer) };
+}
 
-    // 4. שמור למסד
-    const post = await Post.create({
-      imageUrl,
-      text: text || "", // אם אין text, יהיה מחרוזת ריקה
-      userId,
-      likes: 0,
-      comments: [],
-    });
-
-    return res.status(201).json(post);
-  } catch (err) {
-    console.error("Error in createPost controller:", err);
-    return res.status(500).json({ error: "Server error" });
+async function createPost(req, res) {
+  if (!req.file) return res.status(400).json({ error: 'A photo is required' });
+  const text = req.body?.text ?? '';
+  if (typeof text !== 'string' || text.length > 4000) {
+    return res.status(400).json({ error: 'Invalid caption' });
   }
-};
+  const post = await Post.create({ imageUrl: imageUrl(req), text, userId: req.user._id });
+  res.status(201).json(present(post.toObject(), req.user._id));
+}
 
-// ----- קבלת כל הפוסטים (למשל דף הבית) -----
-const getAllPosts = async (req, res) => {
-  try {
-    const page = parseInt(req.query.page) || 1; // דף נוכחי
-    const limit = parseInt(req.query.limit) || 5; // כמה פוסטים בכל בקשה
-    const skip = (page - 1) * limit;
-
-    const posts = await Post.find()
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .populate("userId", "userName")
-      .populate("comments.userId", "userName");
-
-    const totalCount = await Post.countDocuments();
-
-    return res.json({ posts, totalCount });
-  } catch (err) {
-    console.error("Error in getAllPosts controller:", err);
-    return res.status(500).json({ error: "Server error" });
+async function getAllPosts(req, res) {
+  const { page = '1', limit = '5' } = req.query;
+  const positiveInteger = value => typeof value === 'string' && /^[1-9]\d{0,5}$/.test(value);
+  if (!positiveInteger(page) || !positiveInteger(limit) || Number(limit) > 50) {
+    return res.status(400).json({ error: 'Invalid pagination' });
   }
-};
+  const [posts, totalCount] = await Promise.all([
+    authors(Post.find().sort(order).skip((Number(page) - 1) * Number(limit)).limit(Number(limit))),
+    Post.countDocuments(),
+  ]);
+  res.json({ posts: posts.map(post => present(post, req.user._id)), totalCount });
+}
 
-// ----- קבלת פוסט לפי ID -----
-const getPostById = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const post = await Post.findById(id)
-      .populate("userId", "userName")
-      .populate("comments.userId", "userName");
-    if (!post) return res.status(404).json({ error: "Post not found" });
-    return res.json(post);
-  } catch (err) {
-    console.error("Error in getPostById controller:", err);
-    return res.status(500).json({ error: "Server error" });
+async function getPostById(req, res) {
+  const post = await authors(Post.findById(req.params.id));
+  if (!post) return res.status(404).json({ error: 'Post not found' });
+  res.json(present(post, req.user._id));
+}
+
+async function getPostsByUserId(req, res) {
+  const posts = await authors(Post.find({ userId: req.params.id }).sort(order));
+  res.json({ posts: posts.map(post => present(post, req.user._id)) });
+}
+
+async function addComment(req, res) {
+  const text = req.body?.text;
+  if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
+    return res.status(400).json({ error: 'Invalid comment' });
   }
-};
+  const post = await authors(Post.findByIdAndUpdate(req.params.id,
+    { $push: { comments: { userId: req.user._id, text: text.trim() } } },
+    { returnDocument: 'after', runValidators: true }));
+  if (!post) return res.status(404).json({ error: 'Post not found' });
+  res.json(present(post, req.user._id));
+}
 
-const getPostsByUserId = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const posts = await Post.find({ userId: id }).sort({ createdAt: -1 });
-    res.json({ posts });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Server error" });
-  }
-};
-// ----- הוספת תגובה (comment) לפוסט -----
-const addComment = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { userId, text } = req.body;
-    if (!userId || !text) {
-      return res
-        .status(400)
-        .json({ error: "userId and text are required in body." });
-    }
+async function likePost(req, res) {
+  // Toggle and recompute in the same document update so concurrent reactions
+  // cannot duplicate an ID or drift out of sync with the count.
+  const viewer = req.user._id;
+  const ids = { $ifNull: ['$likedBy', []] };
+  const post = await Post.findByIdAndUpdate(req.params.id, [
+    { $set: { likedBy: { $cond: [
+      { $in: [viewer, ids] },
+      { $setDifference: [ids, [viewer]] },
+      { $setUnion: [ids, [viewer]] },
+    ] } } },
+    { $set: { likes: { $size: '$likedBy' } } },
+  ], { returnDocument: 'after', updatePipeline: true }).select('likes likedBy').lean();
+  if (!post) return res.status(404).json({ error: 'Post not found' });
+  res.json(reactions(post, viewer));
+}
 
-    const post = await Post.findById(id);
-    if (!post) return res.status(404).json({ error: "Post not found" });
+async function deletePost(req, res) {
+  const post = await Post.findOneAndDelete({ _id: req.params.id, userId: req.user._id }).select('imageUrl');
+  if (!post) return res.status(404).json({ error: 'Post not found' });
+  await removePhoto(post.imageUrl);
+  res.json({ message: 'Post deleted', postId: req.params.id });
+}
 
-    const newComment = { userId, text, createdAt: Date.now() };
-    post.comments.push(newComment);
-    await post.save();
-
-    const populated = await Post.findById(id)
-      .populate("userId", "userName")
-      .populate("comments.userId", "userName");
-    return res.json(populated);
-  } catch (err) {
-    console.error("Error in addComment controller:", err);
-    return res.status(500).json({ error: "Server error" });
-  }
-};
-
-// ----- מתן לייק לפוסט -----
-const likePost = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { userId } = req.body; // <-- חובה לשלוח userId מהקליינט
-
-    const post = await Post.findById(id);
-    if (!post) return res.status(404).json({ error: "Post not found" });
-
-    const alreadyLiked = post.likedBy.includes(userId);
-
-    if (alreadyLiked) {
-      // אם כבר עשה לייק — מסירים
-      post.likedBy.pull(userId);
-      post.likes -= 1;
-    } else {
-      // אחרת מוסיפים
-      post.likedBy.push(userId);
-      post.likes += 1;
-    }
-
-    await post.save();
-    return res.json({ likes: post.likes, likedBy: post.likedBy });
-  } catch (err) {
-    console.error("Error in likePost controller:", err);
-    return res.status(500).json({ error: "Server error" });
-  }
-};
-
-// ----- מחיקת פוסט (אופציונלי) -----
-const deletePost = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const post = await Post.findByIdAndDelete(id);
-    if (!post) return res.status(404).json({ error: "Post not found" });
-    return res.json({ message: "Post deleted", postId: id });
-  } catch (err) {
-    console.error("Error in deletePost controller:", err);
-    return res.status(500).json({ error: "Server error" });
-  }
-};
-
-module.exports = {
-  createPost,
-  getAllPosts,
-  deletePost,
-  likePost,
-  addComment,
-  getPostById,
-  getPostsByUserId,
-};
+module.exports = { createPost, getAllPosts, getPostById, getPostsByUserId, addComment, likePost, deletePost };

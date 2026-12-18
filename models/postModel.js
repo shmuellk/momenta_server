@@ -1,51 +1,23 @@
-// models/Post.js
-const mongoose = require("mongoose");
+const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
-// תת־סכמה לתגובה
-const CommentSchema = new Schema({
-  userId: {
-    type: Schema.Types.ObjectId,
-    ref: "User",
-    required: true,
-  },
-  text: {
-    type: String,
-    required: true,
-    trim: true,
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now,
-  },
+const author = { type: Schema.Types.ObjectId, ref: 'User', required: true };
+const commentSchema = new Schema({
+  userId: author,
+  text: { type: String, required: true, trim: true, maxlength: 2000 },
+  createdAt: { type: Date, default: Date.now },
 });
 
-// סכמה עיקרית לפוסט
-const PostSchema = new Schema({
-  imageUrl: {
-    type: String,
-    required: true,
-  },
-  text: {
-    type: String, // <-- הוספנו שדה text
-    trim: true,
-    default: "",
-  },
-  userId: {
-    type: Schema.Types.ObjectId,
-    ref: "User",
-    required: true,
-  },
-  likes: {
-    type: Number,
-    default: 0,
-  },
-  likedBy: [{ type: Schema.Types.ObjectId, ref: "User" }],
-  comments: [CommentSchema],
-  createdAt: {
-    type: Date,
-    default: Date.now,
-  },
+const postSchema = new Schema({
+  imageUrl: { type: String, required: true },
+  text: { type: String, trim: true, maxlength: 4000, default: '' },
+  userId: author,
+  likes: { type: Number, default: 0 },
+  likedBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+  comments: [commentSchema],
+  createdAt: { type: Date, default: Date.now },
 });
+postSchema.index({ createdAt: -1, _id: -1 });
+postSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 
-module.exports = mongoose.model("Post", PostSchema);
+module.exports = mongoose.model('Post', postSchema);
