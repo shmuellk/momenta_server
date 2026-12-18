@@ -40,12 +40,12 @@ async function mailbox(smtpPort, webPort) {
     });
     const rows = messages.filter(x => latest(x.email) === x).map(x =>
       '<li><span dir="ltr">' + x.email.replace(/[^a-zA-Z0-9@._+-]/g, '•') + '</span><b>' + x.code + '</b></li>');
-    res.end(`<!doctype html><html dir="rtl" lang="he"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="5"><title>Momenta · קודי בדיקה מקומיים</title>
+    res.end(`<!doctype html><html dir="ltr" lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="5"><title>Momenta · Local inbox</title>
 <style>body{background:#f6f5fa;color:#181628;font:16px Arial;margin:8vh auto;padding:18px;max-width:560px}
 h1,b{color:#6241e9}h1{letter-spacing:-1px}p{line-height:1.7}ul{padding:0}li{display:flex;justify-content:space-between;align-items:center;background:white;border-radius:17px;margin:14px 0;padding:22px;flex-wrap:wrap;gap:16px}b{font-size:26px;letter-spacing:4px}span{overflow-wrap:anywhere}</style>
-<h1>Momenta</h1><h2>קודי אימות מקומיים</h2><p>זו תיבת בדיקות במחשב הזה בלבד. שום הודעה לא נשלחת החוצה. הקוד האחרון לכל כתובת מוצג לחמש דקות.</p>
-<ul>${rows.join('') || '<li>ממתינים להודעה מהאפליקציה</li>'}</ul></html>`);
+<h1>Momenta</h1><h2>Local verification codes</h2><p>Test mail stays on this computer. The latest code for each address appears here for five minutes.</p>
+<ul>${rows.join('') || '<li>Waiting for a message from Momenta…</li>'}</ul></html>`);
   });
   web.listen(webPort, loopback);
   try { await once(web, 'listening'); }

@@ -19,8 +19,8 @@ async function sendCode(email, code) {
   await transport.sendMail({
     from: process.env.MAIL_FROM || 'Momenta <no-reply@momenta.local>',
     to: { address: email },
-    subject: 'קוד אימות לחשבון Momenta',
-    text: 'קוד האימות שלך הוא ' + code + '.\nהקוד תקף לחמש דקות. אין לשתף את הקוד עם אף אחד.',
+    subject: 'Verify your Momenta account',
+    text: 'Your Momenta verification code is ' + code + '.\nIt expires in five minutes. Do not share this code with anyone.',
   });
 }
 

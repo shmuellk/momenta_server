@@ -5,9 +5,9 @@ const path = require('node:path');
 const sharp = require('sharp');
 
 const people = [
-  ['itay', 'איתי ברק', 'itay.barak', 'זכר', 37, 39, 'בדרך דרומה.'],
-  ['noa', 'נועה לוי', 'noa.levy', 'נקבה', 30, 20, '״רק עוד גל אחד״, אמרתי לפני שעתיים.'],
-  ['dana', 'דנה רז', 'dana.raz', 'נקבה', 32],
+  ['itay', 'Itay Barak', 'itay.barak', 'זכר', 37, 39, 'Heading south.'],
+  ['noa', 'Noa Levi', 'noa.levy', 'נקבה', 30, 20, '“Just one more wave,” I said two hours ago.'],
+  ['dana', 'Dana Raz', 'dana.raz', 'נקבה', 32],
 ];
 
 async function photo(id) {
